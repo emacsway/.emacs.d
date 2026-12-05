@@ -231,50 +231,14 @@
               (when (treemacs-get-local-window)
                 (select-window (treemacs-get-local-window))))))
 
-;; org-mode + agenda (org is built into Emacs, nothing to install)
-;; The agenda is built from the *.org files of the active project (project.el,
-;; the same project `C-x p' works with), not from a fixed directory.
-;; `project-files' goes through `git ls-files' for VC projects, so
-;; .gitignore'd trees (_opam, node_modules, .venv, ...) are skipped and the
-;; scan stays fast. Outside any project it asks for one, like `C-x p f'.
-;; `org-agenda-files' is set globally rather than let-bound, so that `g'/`r'
-;; in the agenda buffer rebuild from the same project.
-(require 'project)  ; `project-files' is not autoloaded, only `project-current'
-(defun my-org-project-files ()
-  "Return the *.org files of the current project."
-  (seq-filter (lambda (f) (string-suffix-p ".org" f))
-              (project-files (project-current t))))
-
-(defun my-org-agenda ()
-  "Run `org-agenda' over the *.org files of the current project."
-  (interactive)
-  (let ((files (my-org-project-files)))
-    (unless files
-      (user-error "No .org files in project %s"
-                  (project-root (project-current t))))
-    (setq org-agenda-files files)
-    (call-interactively #'org-agenda)))
-
-;; TODO keywords: union of the two Datacore vocabularies, merged into one
-;; sequence whose order agrees with both, so C-c C-t / S-left / S-right walk
-;; every state without switching sets:
-;;   org-workspace (DIP-0009 v2.0, `StateConfig.default'):
-;;     #+SEQ_TODO: TODO NEXT WAITING REVIEW | DONE DEFERRED CANCELLED
-;;     https://github.com/datacore-one/org-workspace
-;;   datacore-messaging (lib/message_store.py, lib/agent_inbox.py):
-;;     #+TODO: TODO WAITING QUEUED WORKING | DONE CANCELLED ARCHIVED
-;;     https://github.com/datafund/datacore-messaging
-;; DEFERRED and ARCHIVED sit right of `|' (done class) exactly as in both
-;; sources, so they drop out of the agenda's TODO list.
-;; Caveat: in Emacs a file's own #+TODO:/#+SEQ_TODO: header REPLACES this list
-;; for that file, while org-workspace's parser ADDS the header to its canonical
-;; set (see its OVERVIEW.md). A messaging inbox.org therefore won't recognise
-;; NEXT/REVIEW/DEFERRED in Emacs, though org-workspace would.
-(setq org-todo-keywords
-      '((sequence "TODO" "NEXT" "WAITING" "QUEUED" "WORKING" "REVIEW"
-                  "|" "DONE" "DEFERRED" "CANCELLED" "ARCHIVED")))
+;; org-mode: the agenda of the current project, the task queue's conventions
+;; (TODO keywords, priorities, org-workspace's on-disk format, the agenda's
+;; order) and the pairwise ranking of tasks live in org-queue.el, a file of
+;; their own to be shared with the team.
+(load-file (expand-file-name "org-queue.el" user-emacs-directory))
 ;; C-c a is already the Claude prefix (C-c a c, C-c a m), so org gets C-c o.
-(global-set-key (kbd "C-c o a") 'my-org-agenda)
+(global-set-key (kbd "C-c o a") 'org-queue-agenda)
+(global-set-key (kbd "C-c o p") 'org-queue-rank)
 
 
 ;; xclip (clipboard in terminal)
