@@ -20,6 +20,8 @@
 ;; - `org-queue-rank': the tasks of one priority ranked pairwise. Two tasks
 ;;   open side by side, full text; you say which matters more; the answers
 ;;   become each task's :SCORE: (Elo), written once when the session ends.
+;;   Ranked are the tasks tasks.py ranks: open top-level headings, not the
+;;   steps under them, not the notes of inbox.org, none in REVIEW.
 ;;
 ;; Use:
 ;;
@@ -210,15 +212,35 @@ A buffer with unsaved edits is left alone; Emacs asks as usual on saving."
       (unless (or (buffer-modified-p) (verify-visited-file-modtime buf))
         (revert-buffer t t t)))))
 
+;; What is ranked: the tasks tasks.py ranks, its `roots()' -- the top-level
+;; headings, open, of the task files. Not the steps under a task (they have
+;; states of their own, but no place in the queue), not the developer's notes
+;; in inbox.org (no tasks yet), and not a task in REVIEW: its work is done and
+;; awaits acceptance, `tasks.py next' never picks it, so comparing it would
+;; spend answers for nothing. WAITING and TODO are ranked: they return to, or
+;; become, NEXT.
+(defvar org-queue-rank-skip-files '("inbox.org")
+  "Org files of a project whose headings are never ranked (tasks.py's INBOX).")
+
+(defvar org-queue-rank-skip-states '("REVIEW")
+  "Open states whose tasks are never ranked.")
+
+(defun org-queue-rank--task-p ()
+  "Whether the heading at point is a task to rank: top-level, open, and
+in no state of `org-queue-rank-skip-states'."
+  (and (= (org-current-level) 1)
+       (org-entry-is-todo-p)
+       (not (member (org-get-todo-state) org-queue-rank-skip-states))))
+
 (defun org-queue-rank--find (title class)
-  "Position of the one open heading of the current buffer with TITLE and
+  "Position of the one task to rank of the current buffer with TITLE and
 CLASS; nil when there is none, or more than one."
   (let (hits)
     (org-with-wide-buffer
      (org-map-entries
       (lambda ()
-        (when (and (equal (org-get-heading t t t t) title)
-                   (org-entry-is-todo-p)
+        (when (and (org-queue-rank--task-p)
+                   (equal (org-get-heading t t t t) title)
                    (= (org-queue-entry-class) class))
           (push (point) hits)))
       nil 'file))
@@ -247,15 +269,18 @@ new to a ranked class of 20 within a place or so of its own.")
           (setq best x best-key k))))))
 
 (defun org-queue-rank--tasks ()
-  "Open (not done) tasks of the current project as `org-queue-task' records."
+  "The tasks to rank of the current project as `org-queue-task' records.
+See `org-queue-rank--task-p' and `org-queue-rank-skip-files'."
   (let (tasks)
-    (dolist (file (org-queue-project-files))
+    (dolist (file (cl-remove-if (lambda (f) (member (file-name-nondirectory f)
+                                                    org-queue-rank-skip-files))
+                                (org-queue-project-files)))
       (with-current-buffer (find-file-noselect file t) ; no "changed on disk" query
         (org-queue-rank--sync (current-buffer))
         (org-with-wide-buffer
          (org-map-entries
           (lambda ()
-            (when (org-entry-is-todo-p)
+            (when (org-queue-rank--task-p)
               (push (org-queue-task-create
                      :marker (point-marker)
                      :key (cons (buffer-file-name) (org-get-heading t t t t))
