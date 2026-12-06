@@ -23,8 +23,7 @@
 ;;   open side by side, full text; you say which matters more; the answers
 ;;   become each task's :SCORE: (Elo), written once when the session ends.
 ;;   Ranked are the tasks tasks.py ranks: open top-level headings, not the
-;;   steps under them, not the notes of inbox.org, none in REVIEW, none
-;;   claimed (CLAIMED_BY).
+;;   steps under them, none in REVIEW, none claimed (CLAIMED_BY).
 ;;
 ;; Use:
 ;;
@@ -193,18 +192,13 @@ the lines of one task (it and its steps) in the order of its file."
 ;; it, the open tasks in its order, with each task's open steps right under
 ;; it, indented with dots by depth. Org indents sublevels only in tag and
 ;; property searches, hence a search for every open entry ("/!") rather
-;; than the TODO list. The notes of inbox.org are left out, as tasks.py
-;; leaves them. (`q' in that menu quits it.)
+;; than the TODO list. (`q' in that menu quits it.)
 (add-to-list 'org-agenda-custom-commands
              '("Q" "Queue: tasks in order, their steps under them"
                tags-todo "/!"
                ((org-tags-match-list-sublevels 'indented)
                 (org-agenda-overriding-header
-                 "Queue: tasks in order, their steps under them")
-                (org-agenda-files
-                 (cl-remove-if (lambda (f) (member (file-name-nondirectory f)
-                                                   org-queue-rank-skip-files))
-                               (org-agenda-files))))))
+                 "Queue: tasks in order, their steps under them"))))
 
 ;; Pairwise ranking inside one priority class: Bradley-Terry, updated online
 ;; (that is Elo). `C-c o p' asks for a class, then opens two of its open
@@ -257,19 +251,16 @@ A buffer with unsaved edits is left alone; Emacs asks as usual on saving."
 
 ;; What is ranked: the tasks tasks.py ranks, its `roots()' -- the top-level
 ;; headings, open, of the task files. Not the steps under a task (they have
-;; states of their own, but no place in the queue), not the developer's notes
-;; in inbox.org (no tasks yet), and not a task whose place decides nothing
-;; now: one in REVIEW (its work is done and awaits acceptance; reworked, it
-;; returns to NEXT with its score), or one claimed (CLAIMED_BY: a session
-;; works on it; its place matters again once it is let go). DEFERRED needs no
+;; states of their own, but no place in the queue), and not a task whose
+;; place decides nothing now: one in REVIEW (its work is done and awaits
+;; acceptance; reworked, it returns to NEXT with its score), or one claimed
+;; (CLAIMED_BY: a session works on it; its place matters again once it is
+;; let go). DEFERRED needs no
 ;; rule: the queue's vocabulary puts it among the done states, which
 ;; `org-entry-is-todo-p' leaves out. WAITING and TODO are ranked: they
 ;; return to, or become, NEXT. These rules choose what is compared; the
 ;; final write still records the answers of a task claimed or put in REVIEW
 ;; during the session.
-(defvar org-queue-rank-skip-files '("inbox.org")
-  "Org files of a project whose headings are never ranked (tasks.py's INBOX).")
-
 (defvar org-queue-rank-skip-states '("REVIEW")
   "Open states whose tasks are never ranked.")
 
@@ -323,11 +314,9 @@ new to a ranked class of 20 within a place or so of its own.")
 
 (defun org-queue-rank--tasks ()
   "The tasks to rank of the current project as `org-queue-task' records.
-See `org-queue-rank--task-p' and `org-queue-rank-skip-files'."
+See `org-queue-rank--task-p'."
   (let (tasks)
-    (dolist (file (cl-remove-if (lambda (f) (member (file-name-nondirectory f)
-                                                    org-queue-rank-skip-files))
-                                (org-queue-project-files)))
+    (dolist (file (org-queue-project-files))
       (with-current-buffer (find-file-noselect file t) ; no "changed on disk" query
         (org-queue-rank--sync (current-buffer))
         (org-with-wide-buffer
