@@ -16,7 +16,9 @@
 ;; - org-workspace's on-disk format (`:KEY: value', tags one space after the
 ;;   title), so that Emacs and the agents do not reformat each other's lines.
 ;; - Agenda lists in the queue's order, tasks.py's `rank()': the priority,
-;;   then the higher SCORE, then the older CREATED, then the ID.
+;;   then the higher SCORE, then the older CREATED, then the ID; a task's
+;;   steps right under it. `Q' in the agenda's menu shows the queue so, the
+;;   steps indented with dots by depth.
 ;; - `org-queue-rank': the tasks of one priority ranked pairwise. Two tasks
 ;;   open side by side, full text; you say which matters more; the answers
 ;;   become each task's :SCORE: (Elo), written once when the session ends.
@@ -116,6 +118,12 @@
 ;; REVIEW mixed in with TODO. In the day/week view times, deadlines and
 ;; scheduled dates still come first (urgency-down), and this order only
 ;; breaks the remaining ties.
+;; A step -- an open heading under an open top-level task -- has no place
+;; of its own in the queue: it takes its task's, and among its task's lines
+;; the outline's order. So a task's steps stand right under it, in the
+;; order of its file, wherever the task ranks. Under a top-level heading
+;; that is no task (a project's title in an ordinary Org file) every
+;; heading keeps its own rank, as before.
 (require 'cl-lib)
 (defconst org-queue-score-default 1500
   "SCORE of a task not compared yet: the average of its class.")
@@ -131,30 +139,46 @@
         (string-to-number v)
       default)))
 
+(defun org-queue--rank-key ()
+  "(CLASS SCORE CREATED ID) of the heading at point."
+  (list (org-queue-entry-class)
+        (org-queue-entry-number "SCORE" org-queue-score-default)
+        (or (org-entry-get nil "CREATED") "")
+        (or (org-entry-get nil "ID") "")))
+
 (defun org-queue-agenda-sort-key (item)
-  "Rank of agenda ITEM as (CLASS SCORE CREATED ID), or nil if not a task."
+  "Rank of agenda ITEM as (CLASS SCORE CREATED ID ROOT POS), or nil if it
+is no heading. For a step under an open top-level task the first four are
+the task's; ROOT is (BUFFER . POSITION) of the heading they come from,
+POS the item's own place."
   (let ((m (or (get-text-property 0 'org-hd-marker item)
                (get-text-property 0 'org-marker item))))
     (when (and m (marker-buffer m))
       (org-with-point-at m
         (when (ignore-errors (org-back-to-heading t) t)
-          (list (org-queue-entry-class)
-                (org-queue-entry-number "SCORE" org-queue-score-default)
-                (or (org-entry-get nil "CREATED") "")
-                (or (org-entry-get nil "ID") "")))))))
+          (let* ((pos (point))
+                 (top (save-excursion (while (org-up-heading-safe)) (point)))
+                 (root (if (and (/= top pos)
+                                (save-excursion (goto-char top) (org-entry-is-todo-p)))
+                           top
+                         pos)))
+            (append (save-excursion (goto-char root) (org-queue--rank-key))
+                    (list (cons (current-buffer) root) pos))))))))
 
 (defun org-queue-agenda-cmp (a b)
   "1 if agenda item A comes before B, -1 if after, nil if equal.
-The order of tasks.py's `rank()': class, higher SCORE, older CREATED, ID."
+The order of tasks.py's `rank()': class, higher SCORE, older CREATED, ID;
+the lines of one task (it and its steps) in the order of its file."
   (let ((ka (org-queue-agenda-sort-key a))
         (kb (org-queue-agenda-sort-key b)))
     (when (and ka kb)
-      (cl-destructuring-bind (ca sa ta ia) ka
-        (cl-destructuring-bind (cb sb tb ib) kb
+      (cl-destructuring-bind (ca sa ta ia ra pa) ka
+        (cl-destructuring-bind (cb sb tb ib rb pb) kb
           (cond ((/= ca cb) (if (< ca cb) 1 -1)) ; ?A < ?B: A first
                 ((/= sa sb) (if (> sa sb) 1 -1))
                 ((not (string= ta tb)) (if (string< ta tb) 1 -1))
-                ((not (string= ia ib)) (if (string< ia ib) 1 -1))))))))
+                ((not (string= ia ib)) (if (string< ia ib) 1 -1))
+                ((and (equal ra rb) (/= pa pb)) (if (< pa pb) 1 -1))))))))
 
 (setq org-agenda-cmp-user-defined #'org-queue-agenda-cmp)
 (setq org-agenda-sorting-strategy
@@ -162,6 +186,23 @@ The order of tasks.py's `rank()': class, higher SCORE, older CREATED, ID."
         (todo user-defined-down category-keep)
         (tags user-defined-down category-keep)
         (search category-keep)))
+
+;; `Q' in the agenda's menu (`C-c o a Q'): the queue as `tasks.py ls' lists
+;; it, the open tasks in its order, with each task's open steps right under
+;; it, indented with dots by depth. Org indents sublevels only in tag and
+;; property searches, hence a search for every open entry ("/!") rather
+;; than the TODO list. The notes of inbox.org are left out, as tasks.py
+;; leaves them. (`q' in that menu quits it.)
+(add-to-list 'org-agenda-custom-commands
+             '("Q" "Queue: tasks in order, their steps under them"
+               tags-todo "/!"
+               ((org-tags-match-list-sublevels 'indented)
+                (org-agenda-overriding-header
+                 "Queue: tasks in order, their steps under them")
+                (org-agenda-files
+                 (cl-remove-if (lambda (f) (member (file-name-nondirectory f)
+                                                   org-queue-rank-skip-files))
+                               (org-agenda-files))))))
 
 ;; Pairwise ranking inside one priority class: Bradley-Terry, updated online
 ;; (that is Elo). `C-c o p' asks for a class, then opens two of its open
