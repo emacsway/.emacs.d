@@ -224,6 +224,13 @@ CLASS; nil when there is none, or more than one."
       nil 'file))
     (and (= (length hits) 1) (car hits))))
 
+(defvar org-queue-rank-enough 6
+  "SCORE_N every task of a class reaches before the help says: fine to stop.
+Each answer counts for both tasks of its pair, so 6 is some 3 answers per
+task. Simulated, 3 answers per task leave no gross mistakes (an A taken
+for a C) and further answers gain little; 6 comparisons also put a task
+new to a ranked class of 20 within a place or so of its own.")
+
 (defconst org-queue-score-scale (/ 400 (log 10))
   "Elo points per natural-log unit of Bradley-Terry strength.")
 
@@ -264,17 +271,23 @@ CLASS; nil when there is none, or more than one."
 (defun org-queue-rank--pair (pool seen)
   "Least compared task of POOL and its closest-scored partner.
 Pairs already in SEEN (this session, as task keys) are avoided while
-possible."
+possible. The partner is one compared before, when there is one: two
+tasks never compared both stand at 1500, the closest pair there is, and
+an answer between them would say nothing of their place among the rest.
+So a task new to a ranked class starts against the rated task nearest
+the class's middle, and walks to its place much as in a binary search."
   (let* ((a (org-queue--min-by #'org-queue-task-n pool))
          (others (remq a pool))
-         (fresh (cl-remove-if
-                 (lambda (b)
-                   (let ((ka (org-queue-task-key a)) (kb (org-queue-task-key b)))
-                     (or (member (cons ka kb) seen) (member (cons kb ka) seen))))
-                 others))
+         (fresh (or (cl-remove-if
+                     (lambda (b)
+                       (let ((ka (org-queue-task-key a)) (kb (org-queue-task-key b)))
+                         (or (member (cons ka kb) seen) (member (cons kb ka) seen))))
+                     others)
+                    others))
+         (rated (cl-remove-if (lambda (b) (zerop (org-queue-task-n b))) fresh))
          (b (org-queue--min-by (lambda (b) (abs (- (org-queue-task-score b)
                                                 (org-queue-task-score a))))
-                            (or fresh others))))
+                            (or rated fresh))))
     (if (zerop (random 2)) (cons a b) (cons b a)))) ; no left/right bias
 
 (defun org-queue-rank--answer (s a b result)
@@ -417,8 +430,9 @@ shown, but not the SCORE that could bias the answer."
              (org-queue-rank-session-answers s)
              (if (>= (apply #'min (mapcar #'org-queue-task-n
                                           (org-queue-rank-session-pool s)))
-                     3)
-                 " (every task compared 3+ times, fine to stop)"
+                     org-queue-rank-enough)
+                 (format " (every task compared %d+ times, fine to stop)"
+                         org-queue-rank-enough)
                ""))))
 
 (defun org-queue-rank--show (s)
