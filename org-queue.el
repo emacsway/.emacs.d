@@ -23,7 +23,8 @@
 ;;   open side by side, full text; you say which matters more; the answers
 ;;   become each task's :SCORE: (Elo), written once when the session ends.
 ;;   Ranked are the tasks tasks.py ranks: open top-level headings, not the
-;;   steps under them, not the notes of inbox.org, none in REVIEW.
+;;   steps under them, not the notes of inbox.org, none in REVIEW, none
+;;   claimed (CLAIMED_BY).
 ;;
 ;; Use:
 ;;
@@ -43,6 +44,7 @@
 
 (require 'org)
 (require 'org-agenda)
+(require 'subr-x)  ; `string-blank-p' on Emacs 29
 
 ;;;; The agenda of the current project
 
@@ -256,31 +258,41 @@ A buffer with unsaved edits is left alone; Emacs asks as usual on saving."
 ;; What is ranked: the tasks tasks.py ranks, its `roots()' -- the top-level
 ;; headings, open, of the task files. Not the steps under a task (they have
 ;; states of their own, but no place in the queue), not the developer's notes
-;; in inbox.org (no tasks yet), and not a task in REVIEW: its work is done and
-;; awaits acceptance, `tasks.py next' never picks it, so comparing it would
-;; spend answers for nothing. WAITING and TODO are ranked: they return to, or
-;; become, NEXT.
+;; in inbox.org (no tasks yet), and not a task whose place decides nothing
+;; now: one in REVIEW (its work is done and awaits acceptance; reworked, it
+;; returns to NEXT with its score), or one claimed (CLAIMED_BY: a session
+;; works on it; its place matters again once it is let go). DEFERRED needs no
+;; rule: the queue's vocabulary puts it among the done states, which
+;; `org-entry-is-todo-p' leaves out. WAITING and TODO are ranked: they
+;; return to, or become, NEXT. These rules choose what is compared; the
+;; final write still records the answers of a task claimed or put in REVIEW
+;; during the session.
 (defvar org-queue-rank-skip-files '("inbox.org")
   "Org files of a project whose headings are never ranked (tasks.py's INBOX).")
 
 (defvar org-queue-rank-skip-states '("REVIEW")
   "Open states whose tasks are never ranked.")
 
+(defun org-queue-rank--top-task-p ()
+  "Whether the heading at point is a top-level open task."
+  (and (= (org-current-level) 1) (org-entry-is-todo-p)))
+
 (defun org-queue-rank--task-p ()
-  "Whether the heading at point is a task to rank: top-level, open, and
-in no state of `org-queue-rank-skip-states'."
-  (and (= (org-current-level) 1)
-       (org-entry-is-todo-p)
-       (not (member (org-get-todo-state) org-queue-rank-skip-states))))
+  "Whether the heading at point is a task to rank now: a top-level open
+task, in no state of `org-queue-rank-skip-states', and claimed by no one
+(an empty CLAIMED_BY, as org-workspace's release leaves it, is no claim)."
+  (and (org-queue-rank--top-task-p)
+       (not (member (org-get-todo-state) org-queue-rank-skip-states))
+       (string-blank-p (or (org-entry-get nil "CLAIMED_BY") ""))))
 
 (defun org-queue-rank--find (title class)
-  "Position of the one task to rank of the current buffer with TITLE and
-CLASS; nil when there is none, or more than one."
+  "Position of the one top-level open task of the current buffer with
+TITLE and CLASS; nil when there is none, or more than one."
   (let (hits)
     (org-with-wide-buffer
      (org-map-entries
       (lambda ()
-        (when (and (org-queue-rank--task-p)
+        (when (and (org-queue-rank--top-task-p)
                    (equal (org-get-heading t t t t) title)
                    (= (org-queue-entry-class) class))
           (push (point) hits)))
