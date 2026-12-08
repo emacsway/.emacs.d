@@ -15,6 +15,15 @@
     (add-to-list 'exec-path go-bin)))
 
 
+;; cargo path (rustup: cargo, rustc, rustfmt, clippy, rust-analyzer).
+;; ~/.profile sources ~/.cargo/env already; this covers an Emacs started
+;; without a login shell's environment.
+(let ((cargo-bin (expand-file-name "~/.cargo/bin")))
+  (when (file-directory-p cargo-bin)
+    (setenv "PATH" (concat cargo-bin ":" (getenv "PATH")))
+    (add-to-list 'exec-path cargo-bin)))
+
+
 ;; ~/.local/bin (pipx installs binaries here, e.g. ruff)
 (let ((local-bin (expand-file-name "~/.local/bin")))
   (when (file-directory-p local-bin)
@@ -28,7 +37,7 @@
 (package-initialize)
 
 ;; auto-install missing packages
-(defvar my-packages '(company pyvenv yasnippet web-mode go-mode typescript-mode tuareg dune treemacs xclip eat chess lichess flymake-ruff apheleia))
+(defvar my-packages '(company pyvenv yasnippet web-mode go-mode typescript-mode tuareg dune rust-mode treemacs xclip eat chess lichess flymake-ruff apheleia))
 
 (defun my-install-packages ()
   (package-refresh-contents)
@@ -51,8 +60,12 @@
 ;; eglot + pyright (built-in in Emacs 30)
 (require 'eglot)
 (setq eglot-autoshutdown t)
+;; One plist for every server: each reads its own section.
+;; rust-analyzer: run clippy instead of plain `cargo check' on save, so
+;; clippy's lints show up in flymake next to rustc's errors.
 (setq-default eglot-workspace-configuration
-              '(:python.analysis (:autoImportCompletions t)))
+              '(:python.analysis (:autoImportCompletions t)
+                :rust-analyzer (:check (:command "clippy"))))
 (add-to-list 'eglot-server-programs '(python-mode . ("pyright-langserver" "--stdio")))
 (add-hook 'python-mode-hook 'eglot-ensure)
 (add-hook 'python-mode-hook (lambda ()
@@ -170,6 +183,22 @@
 
 (add-to-list 'load-path "~/.opam/default/share/emacs/site-lisp")
 (require 'ocp-indent)
+
+;; eglot + rust-analyzer
+;; rust-mode (the rust-lang one) rather than rustic: the LSP does the heavy
+;; lifting, as for Go/TS/OCaml. Eglot already maps rust-mode to
+;; "rust-analyzer" in `eglot-server-programs'. rust-mode keeps its own cargo
+;; keys: C-c C-c C-u build, C-c C-c C-k check, C-c C-c C-t test,
+;; C-c C-c C-r run, C-c C-c C-l clippy, C-c C-f rustfmt.
+(add-hook 'rust-mode-hook 'eglot-ensure)
+(add-hook 'rust-mode-hook (lambda ()
+  (define-key rust-mode-map (kbd "C-c g") 'xref-find-definitions)
+  (define-key rust-mode-map (kbd "C-c d") 'eldoc-doc-buffer)
+  (define-key rust-mode-map (kbd "C-c TAB") 'completion-at-point)
+  (define-key rust-mode-map (kbd "C-c r") 'eglot-rename)
+  (define-key rust-mode-map (kbd "C-c C-a") 'eglot-code-actions)
+  (define-key rust-mode-map (kbd "C-c f") 'eglot-format-buffer)
+  (add-hook 'before-save-hook 'eglot-format-buffer nil t)))
 
 ;; TSX через web-mode
 (add-to-list 'auto-mode-alist '("\\.tsx\\'" . web-mode))
