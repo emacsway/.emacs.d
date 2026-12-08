@@ -62,10 +62,15 @@
 (setq eglot-autoshutdown t)
 ;; One plist for every server: each reads its own section.
 ;; rust-analyzer: run clippy instead of plain `cargo check' on save, so
-;; clippy's lints show up in flymake next to rustc's errors.
+;; clippy's lints show up in flymake next to rustc's errors. targetDir t:
+;; rust-analyzer builds into target/rust-analyzer, not target/ itself, so its
+;; checks never wait on (or block) the build-directory lock of a cargo run
+;; beside it, such as an agent's build in the same workspace; the price is a
+;; second copy of the build artifacts.
 (setq-default eglot-workspace-configuration
               '(:python.analysis (:autoImportCompletions t)
-                :rust-analyzer (:check (:command "clippy"))))
+                :rust-analyzer (:check (:command "clippy")
+                                :cargo (:targetDir t))))
 (add-to-list 'eglot-server-programs '(python-mode . ("pyright-langserver" "--stdio")))
 (add-hook 'python-mode-hook 'eglot-ensure)
 (add-hook 'python-mode-hook (lambda ()
